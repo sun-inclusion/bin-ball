@@ -12,6 +12,19 @@ type GamePhase =
   | "game_over"
   | "epilogue";
 
+type SlotSymbol = "7️⃣" | "💵" | "🍙" | "👻";
+
+interface Ball {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  inLane: boolean;
+  active: boolean;
+  trail: { x: number; y: number }[];
+}
+
 interface Bumper {
   id: string;
   x: number;
@@ -20,6 +33,33 @@ interface Bumper {
   type: "can" | "chawan" | "satsutaba";
   points: number;
   hitAnim: number;
+}
+
+interface BonusSpot {
+  active: boolean;
+  x: number;
+  y: number;
+  r: number;
+  timer: number;
+}
+
+interface FloatingText {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  size: number;
+  life: number;
 }
 
 interface ShojiHole {
@@ -78,6 +118,8 @@ const HOLE_CANDIDATES = [
   { x: 112, y: 295 },
   { x: 185, y: 295 },
 ];
+
+const SLOT_SYMBOLS: SlotSymbol[] = ["7️⃣", "💵", "🍙", "👻"];
 
 function generateRandomHoles(chapter: number, stage: number): ShojiHole[] {
   const count = chapter === 1 ? 1 : chapter <= 3 ? 2 : 3;
@@ -170,7 +212,7 @@ function buildStageConfig(chapter: number, stage: number): StageConfig {
       y: 250,
       w: 56,
       h: 20,
-      vx: 1.1 + stage * 0.2 + (chapter - 3) * 0.3,
+      vx: 1.05 + stage * 0.18 + (chapter - 3) * 0.25,
       minX: 48,
       maxX: 248,
     });
@@ -287,31 +329,89 @@ class SoundFX {
     osc.stop(this.ctx.currentTime + 0.15);
   }
 
-  playBumper(type: "can" | "chawan" | "satsutaba") {
+  playBumper(type: "can" | "chawan" | "satsutaba", combo = 1) {
     if (this.muted) return;
     this.ensureCtx();
     if (!this.ctx) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
+    const pitchBoost = Math.min(combo * 35, 500);
     if (type === "can") {
       osc.type = "square";
-      osc.frequency.setValueAtTime(580, this.ctx.currentTime);
+      osc.frequency.setValueAtTime(520 + pitchBoost, this.ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(220, this.ctx.currentTime + 0.1);
     } else if (type === "chawan") {
       osc.type = "sine";
-      osc.frequency.setValueAtTime(1280, this.ctx.currentTime);
+      osc.frequency.setValueAtTime(1180 + pitchBoost, this.ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(980, this.ctx.currentTime + 0.16);
     } else {
       osc.type = "triangle";
-      osc.frequency.setValueAtTime(920, this.ctx.currentTime);
-      osc.frequency.setValueAtTime(1380, this.ctx.currentTime + 0.06);
+      osc.frequency.setValueAtTime(880 + pitchBoost, this.ctx.currentTime);
+      osc.frequency.setValueAtTime(1380 + pitchBoost, this.ctx.currentTime + 0.06);
     }
-    gain.gain.setValueAtTime(0.25, this.ctx.currentTime);
+    gain.gain.setValueAtTime(0.24, this.ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.16);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start();
     osc.stop(this.ctx.currentTime + 0.17);
+  }
+
+  playSlotTrigger() {
+    if (this.muted) return;
+    this.ensureCtx();
+    if (!this.ctx) return;
+    const notes = [440, 554.37, 659.25, 880, 1108.73];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(freq, this.ctx.currentTime + i * 0.05);
+      gain.gain.setValueAtTime(0.18, this.ctx.currentTime + i * 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + i * 0.05 + 0.12);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(this.ctx.currentTime + i * 0.05);
+      osc.stop(this.ctx.currentTime + i * 0.05 + 0.13);
+    });
+  }
+
+  playReelStop(isMatch: boolean) {
+    if (this.muted) return;
+    this.ensureCtx();
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(isMatch ? 880 : 320, this.ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(isMatch ? 1320 : 180, this.ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.28, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.13);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start();
+    osc.stop(this.ctx.currentTime + 0.14);
+  }
+
+  playJackpot() {
+    if (this.muted) return;
+    this.ensureCtx();
+    if (!this.ctx) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq, this.ctx.currentTime + i * 0.07);
+      gain.gain.setValueAtTime(0.22, this.ctx.currentTime + i * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + i * 0.07 + 0.25);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(this.ctx.currentTime + i * 0.07);
+      osc.stop(this.ctx.currentTime + i * 0.07 + 0.26);
+    });
   }
 
   playLost() {
@@ -361,7 +461,8 @@ const W = 340;
 const H = 540;
 const LANE_X = 296;
 const BALL_R = 8.5;
-const GRAVITY = 0.145;
+// 玉の動きを「狙い打ちしやすく爽快」なちょうどいい速度にチューニング
+const GRAVITY = 0.115;
 
 // --- SVG主人公イラストコンポーネント ---
 function ProtagonistIllustration({
@@ -487,12 +588,24 @@ export default function BinBallPage() {
   const [highScore, setHighScore] = useState<number>(0);
   const [ballsLeft, setBallsLeft] = useState<number>(3);
   const [timeLeft, setTimeLeft] = useState<number>(60);
+  const [comboDisplay, setComboDisplay] = useState<number>(0);
   const [muted, setMuted] = useState<boolean>(false);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [clearedMax, setClearedMax] = useState<number>(0);
   const [toastMsg, setToastMsg] = useState<string>("");
 
+  // --- 🎰 ビンボースロット用のUIステート ---
+  const [slotOpen, setSlotOpen] = useState<boolean>(false);
+  const [slotReels, setSlotReels] = useState<SlotSymbol[]>(["7️⃣", "7️⃣", "7️⃣"]);
+  const [slotStopped, setSlotStopped] = useState<boolean[]>([false, false, false]);
+  const [slotResultMsg, setSlotResultMsg] = useState<string>("");
+
+  // --- 🎉 目標達成カットイン／全消しフラッシュ ---
+  const [bannerCutin, setBannerCutin] = useState<string>("");
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const slotOpenRef = useRef<boolean>(false);
+  slotOpenRef.current = slotOpen;
 
   const activePointersRef = useRef<
     Map<
@@ -501,8 +614,19 @@ export default function BinBallPage() {
     >
   >(new Map());
 
+  const createLaneBall = (): Ball => ({
+    id: Date.now() + Math.random(),
+    x: 316,
+    y: 452,
+    vx: 0,
+    vy: 0,
+    inLane: true,
+    active: false,
+    trail: [],
+  });
+
   const gameStateRef = useRef({
-    ball: { x: 316, y: 452, vx: 0, vy: 0, inLane: true, active: false },
+    balls: [createLaneBall()] as Ball[],
     plungerPower: 0,
     springRecoilAnim: 0,
     charging: false,
@@ -514,9 +638,19 @@ export default function BinBallPage() {
     holes: [] as ShojiHole[],
     puddles: [] as Puddle[],
     collectors: [] as DebtCollector[],
+    bonusSpot: { active: false, x: 148, y: 175, r: 22, timer: 420 } as BonusSpot,
+    bonusSpawnCooldown: 180,
+    floatingTexts: [] as FloatingText[],
+    particles: [] as Particle[],
+    shakeFrames: 0,
+    hitStopFrames: 0,
+    flashAlpha: 0,
+    combo: 0,
     score: 0,
     ballsLeft: 3,
     timeLeft: 60,
+    goalAchieved: false,
+    slowMoFrames: 0,
     config: buildStageConfig(1, 1),
     stageFinished: false,
   });
@@ -539,12 +673,170 @@ export default function BinBallPage() {
     setTimeout(() => setToastMsg(""), 1400);
   };
 
+  const triggerBanner = (msg: string, duration = 1100) => {
+    setBannerCutin(msg);
+    setTimeout(() => setBannerCutin(""), duration);
+  };
+
+  const spawnParticles = (x: number, y: number, color: string, count = 12) => {
+    const gs = gameStateRef.current;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 2.0 + Math.random() * 4.2;
+      gs.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 1.2,
+        color,
+        size: 3 + Math.random() * 3,
+        life: 24 + Math.floor(Math.random() * 10),
+      });
+    }
+  };
+
+  const addFloatingText = (x: number, y: number, text: string, color: string) => {
+    gameStateRef.current.floatingTexts.push({
+      id: Date.now() + Math.random(),
+      x,
+      y,
+      text,
+      color,
+      life: 36,
+    });
+  };
+
+  // 🎰 スロットの回転アニメーション制御
+  useEffect(() => {
+    if (!slotOpen) return;
+    const interval = setInterval(() => {
+      setSlotReels((prev) =>
+        prev.map((sym, idx) => {
+          if (slotStopped[idx]) return sym;
+          const nextIdx = (SLOT_SYMBOLS.indexOf(sym) + 1) % SLOT_SYMBOLS.length;
+          return SLOT_SYMBOLS[nextIdx];
+        })
+      );
+    }, 75);
+    return () => clearInterval(interval);
+  }, [slotOpen, slotStopped]);
+
+  // 🎰 スロットを1リールずつタップで止める処理
+  const handleSlotTap = () => {
+    if (!slotOpen || slotResultMsg) return;
+
+    const nextIdx = slotStopped.findIndex((s) => !s);
+    if (nextIdx === -1) return;
+
+    // プレイヤーが気持ちよく当たりやすいように少しアシスト補正（1リール目と揃えやすくする）
+    const updatedReels = [...slotReels];
+    if (nextIdx > 0 && Math.random() < 0.42) {
+      updatedReels[nextIdx] = updatedReels[0];
+      setSlotReels(updatedReels);
+    }
+
+    const updatedStopped = [...slotStopped];
+    updatedStopped[nextIdx] = true;
+    setSlotStopped(updatedStopped);
+
+    const isMatchSoFar =
+      nextIdx > 0 && updatedReels[nextIdx] === updatedReels[0];
+    sfx.playReelStop(isMatchSoFar);
+
+    // 3リールすべて止まったら結果判定！
+    if (nextIdx === 2) {
+      const [r1, r2, r3] = updatedReels;
+      const gs = gameStateRef.current;
+
+      let spawnCount = 0;
+      let bonusPts = 0;
+      let msg = "";
+
+      if (r1 === r2 && r2 === r3) {
+        sfx.playJackpot();
+        if (r1 === "7️⃣") {
+          spawnCount = 10; // 倍増！10球追加降下（計11球の嵐）
+          bonusPts = 2000;
+          msg = "🎊 777大当たり！玉10個降下＋2,000pt！";
+        } else if (r1 === "💵") {
+          spawnCount = 6; // 倍増！6球追加降下
+          bonusPts = 1000;
+          msg = "💰 札束揃い！玉6個降下＋1,000pt！";
+        } else if (r1 === "🍙") {
+          spawnCount = 2; // 小当たりでも2球追加＋ライフ回復
+          bonusPts = 500;
+          gs.ballsLeft += 1;
+          setBallsLeft(gs.ballsLeft);
+          msg = "🍙 おにぎり揃い！残機＋1＆玉2個追加！";
+        } else {
+          spawnCount = 2;
+          bonusPts = 300;
+          msg = "👻 貧乏神揃い！逆転玉2個追加！";
+        }
+      } else if (r1 === r2 || r2 === r3 || r1 === r3) {
+        // リーチ惜しい賞（2つ揃いでも2球サービス！）
+        sfx.playClear();
+        spawnCount = 2;
+        bonusPts = 300;
+        msg = "✨ 2つ揃いサービス！玉2個追加＋300pt！";
+      } else {
+        sfx.playBumper("can", 1);
+        bonusPts = 100;
+        msg = "参加賞 +100pt！";
+      }
+
+      setSlotResultMsg(msg);
+
+      setTimeout(() => {
+        gs.score += bonusPts;
+        setScore(gs.score);
+        if (gs.score > highScore) {
+          setHighScore(gs.score);
+          localStorage.setItem("binball_highscore", String(gs.score));
+        }
+
+        // 上空から大量のラムネビー玉をジャラジャラ降らせる！
+        for (let i = 0; i < spawnCount; i++) {
+          gs.balls.push({
+            id: Date.now() + Math.random() + i,
+            x: 65 + (i % 5) * 42 + (Math.random() * 14 - 7),
+            y: 42 + Math.floor(i / 5) * 24,
+            vx: (Math.random() - 0.5) * 4.5,
+            vy: 1.5 + Math.random() * 2.0,
+            inLane: false,
+            active: true,
+            trail: [],
+          });
+        }
+
+        if (spawnCount > 0) {
+          gs.flashAlpha = 0.65;
+          gs.shakeFrames = 14;
+          spawnParticles(148, 120, "#facc15", 28);
+        }
+
+        setSlotOpen(false);
+        setSlotResultMsg("");
+
+        // スロットのボーナス点で目標達成した場合のチェック
+        if (
+          !isEndless &&
+          !gs.stageFinished &&
+          !gs.goalAchieved &&
+          gs.score >= gs.config.targetScore
+        ) {
+          handleGoalReached();
+        }
+      }, 1150);
+    }
+  };
+
   const setupStage = useCallback(
     (ch: number, st: number, endlessMode = false) => {
       const cfg = buildStageConfig(ch, st);
       const gs = gameStateRef.current;
       gs.config = cfg;
-      gs.ball = { x: 316, y: 452, vx: 0, vy: 0, inLane: true, active: false };
+      gs.balls = [createLaneBall()];
       gs.plungerPower = 0;
       gs.springRecoilAnim = 0;
       gs.charging = false;
@@ -556,16 +848,30 @@ export default function BinBallPage() {
       gs.holes = cfg.holes.map((h) => ({ ...h }));
       gs.puddles = cfg.puddles.map((p) => ({ ...p }));
       gs.collectors = cfg.collectors.map((c) => ({ ...c }));
+      gs.bonusSpot = { active: false, x: 148, y: 175, r: 22, timer: 420 };
+      gs.bonusSpawnCooldown = 160;
+      gs.floatingTexts = [];
+      gs.particles = [];
+      gs.shakeFrames = 0;
+      gs.hitStopFrames = 0;
+      gs.flashAlpha = 0;
+      gs.combo = 0;
       gs.score = 0;
       gs.ballsLeft = 3;
       gs.timeLeft = endlessMode ? 999 : cfg.timeLimit;
+      gs.goalAchieved = false;
+      gs.slowMoFrames = 0;
       gs.stageFinished = false;
       activePointersRef.current.clear();
 
+      setSlotOpen(false);
+      setSlotResultMsg("");
+      setBannerCutin("");
       setChapter(ch);
       setStage(st);
       setIsEndless(endlessMode);
       setScore(0);
+      setComboDisplay(0);
       setBallsLeft(3);
       setTimeLeft(endlessMode ? 999 : cfg.timeLimit);
     },
@@ -574,11 +880,12 @@ export default function BinBallPage() {
 
   const releasePlunger = useCallback(() => {
     const gs = gameStateRef.current;
-    if (gs.ball.inLane && !gs.ball.active && gs.plungerPower > 0.12) {
+    const laneBall = gs.balls.find((b) => b.inLane && !b.active);
+    if (laneBall && gs.plungerPower > 0.12) {
       const p = Math.max(0.15, gs.plungerPower);
-      gs.ball.vy = -(11.5 + p * 9.5);
-      gs.ball.vx = -0.35;
-      gs.ball.active = true;
+      laneBall.vy = -(10.2 + p * 7.8);
+      laneBall.vx = -0.35;
+      laneBall.active = true;
       gs.springRecoilAnim = 1.0;
       sfx.playLaunch(p);
     }
@@ -608,12 +915,13 @@ export default function BinBallPage() {
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (phase !== "playing") return;
+    if (phase !== "playing" || slotOpenRef.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const { x, y } = getCanvasCoords(e);
     const gs = gameStateRef.current;
+    const laneBall = gs.balls.find((b) => b.inLane && !b.active);
 
-    if (gs.ball.inLane && !gs.ball.active && x >= 265 && y >= 330) {
+    if (laneBall && x >= 265 && y >= 330) {
       activePointersRef.current.set(e.pointerId, {
         role: "plunger",
         startY: y,
@@ -656,11 +964,9 @@ export default function BinBallPage() {
       sfx.playSpringTick(power);
     }
 
-    if (
-      gameStateRef.current.ball.inLane &&
-      !gameStateRef.current.ball.active
-    ) {
-      gameStateRef.current.ball.y = 452 + power * 52;
+    const laneBall = gameStateRef.current.balls.find((b) => b.inLane && !b.active);
+    if (laneBall) {
+      laneBall.y = 452 + power * 52;
     }
   };
 
@@ -671,22 +977,59 @@ export default function BinBallPage() {
 
     if (info.role === "plunger") {
       releasePlunger();
-      if (
-        gameStateRef.current.ball.inLane &&
-        !gameStateRef.current.ball.active
-      ) {
-        gameStateRef.current.ball.y = 452;
+      const laneBall = gameStateRef.current.balls.find((b) => b.inLane && !b.active);
+      if (laneBall) {
+        laneBall.y = 452;
       }
     } else {
       syncFlipperPointerState();
     }
   };
 
+  const handleStageClearSuccess = useCallback(() => {
+    const currentIdx = (chapter - 1) * 5 + stage;
+    if (currentIdx > clearedMax) {
+      setClearedMax(currentIdx);
+      localStorage.setItem("binball_cleared_max", String(currentIdx));
+    }
+    if (chapter === 5 && stage === 5) {
+      setPhase("epilogue");
+    } else {
+      setPhase("stage_clear");
+    }
+  }, [chapter, stage, clearedMax]);
+
+  // 🎉 目標スコア到達時のスローモーション＆黄金カットイン演出
+  const handleGoalReached = useCallback(() => {
+    const gs = gameStateRef.current;
+    if (gs.goalAchieved || gs.stageFinished) return;
+    gs.goalAchieved = true;
+    gs.flashAlpha = 0.8;
+    gs.shakeFrames = 16;
+    sfx.playClear();
+    spawnParticles(150, 220, "#facc15", 32);
+
+    if (gs.config.mode === "target") {
+      // 第1〜3章：0.85秒スローモーション余韻を見せてからクリア画面へ
+      gs.slowMoFrames = 48;
+      triggerBanner("🎉 目標達成！成金大逆転！！", 950);
+      setTimeout(() => {
+        if (!gs.stageFinished) {
+          gs.stageFinished = true;
+          handleStageClearSuccess();
+        }
+      }, 850);
+    } else {
+      // 第4〜5章（サバイバル）：達成後は背景が黄金の成金ラッシュに変化！
+      triggerBanner("👑 目標突破！成金ゴールデンラッシュ！", 1400);
+    }
+  }, [handleStageClearSuccess]);
+
   useEffect(() => {
     if (phase !== "playing" || isEndless) return;
     const timer = setInterval(() => {
       const gs = gameStateRef.current;
-      if (gs.stageFinished) return;
+      if (gs.stageFinished || slotOpenRef.current) return;
       gs.timeLeft -= 1;
       setTimeLeft(gs.timeLeft);
 
@@ -705,21 +1048,7 @@ export default function BinBallPage() {
       }
     }, 1000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, isEndless, chapter, stage]);
-
-  const handleStageClearSuccess = () => {
-    const currentIdx = (chapter - 1) * 5 + stage;
-    if (currentIdx > clearedMax) {
-      setClearedMax(currentIdx);
-      localStorage.setItem("binball_cleared_max", String(currentIdx));
-    }
-    if (chapter === 5 && stage === 5) {
-      setPhase("epilogue");
-    } else {
-      setPhase("stage_clear");
-    }
-  };
+  }, [phase, isEndless, handleStageClearSuccess]);
 
   // メイン物理＆ベクターイラスト描画ループ
   useEffect(() => {
@@ -733,270 +1062,411 @@ export default function BinBallPage() {
       if (!ctx) return;
 
       const gs = gameStateRef.current;
-      const b = gs.ball;
 
-      if (gs.springRecoilAnim > 0) {
-        gs.springRecoilAnim = Math.max(0, gs.springRecoilAnim - 0.06);
-      }
+      // スロット回転中は物理演算を一時停止して描画だけ維持
+      const isPaused = slotOpenRef.current;
 
-      gs.holes.forEach((h) => {
-        if (h.cooldown > 0) h.cooldown -= 1;
-      });
+      if (!isPaused) {
+        if (gs.hitStopFrames > 0) {
+          gs.hitStopFrames -= 1;
+        } else {
+          const timeScale = gs.slowMoFrames > 0 ? 0.32 : 1.0;
+          if (gs.slowMoFrames > 0) gs.slowMoFrames -= 1;
 
-      const leftTarget = gs.leftPressed ? -0.56 : 0.42;
-      const rightTarget = gs.rightPressed ? 0.56 : -0.42;
-      gs.leftFlipperAngle += (leftTarget - gs.leftFlipperAngle) * 0.48;
-      gs.rightFlipperAngle += (rightTarget - gs.rightFlipperAngle) * 0.48;
-
-      gs.collectors.forEach((c) => {
-        c.x += c.vx;
-        if (c.x < c.minX || c.x + c.w > c.maxX) {
-          c.vx *= -1;
-        }
-      });
-
-      const checkSlantWall = (
-        x1: number,
-        y1: number,
-        x2: number,
-        y2: number,
-        boost = 0.84
-      ) => {
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const lenSq = dx * dx + dy * dy;
-        const t = Math.max(
-          0,
-          Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / lenSq)
-        );
-        const cx = x1 + t * dx;
-        const cy = y1 + t * dy;
-        const distX = b.x - cx;
-        const distY = b.y - cy;
-        const dist = Math.hypot(distX, distY);
-        if (dist < BALL_R + 3 && dist > 0.001) {
-          const nx = distX / dist;
-          const ny = distY / dist;
-          b.x = cx + nx * (BALL_R + 3);
-          b.y = cy + ny * (BALL_R + 3);
-          const dot = b.vx * nx + b.vy * ny;
-          if (dot < 0) {
-            b.vx = (b.vx - 2 * dot * nx) * boost;
-            b.vy = (b.vy - 2 * dot * ny) * boost;
-          }
-        }
-      };
-
-      if (b.active) {
-        const steps = 4;
-        for (let s = 0; s < steps; s++) {
-          b.vy += GRAVITY / steps;
-          b.x += b.vx / steps;
-          b.y += b.vy / steps;
-
-          if (b.x - BALL_R < 16) {
-            b.x = 16 + BALL_R;
-            b.vx = Math.abs(b.vx) * 0.8;
-          }
-          if (b.y - BALL_R < 16) {
-            b.y = 16 + BALL_R;
-            b.vy = Math.abs(b.vy) * 0.8;
+          if (gs.springRecoilAnim > 0) {
+            gs.springRecoilAnim = Math.max(0, gs.springRecoilAnim - 0.06);
           }
 
-          checkSlantWall(255, 16, 332, 85, 0.96);
+          gs.holes.forEach((h) => {
+            if (h.cooldown > 0) h.cooldown -= 1;
+          });
 
-          if (b.inLane) {
-            if (b.x + BALL_R > W - 12) {
-              b.x = W - 12 - BALL_R;
-              b.vx = -Math.abs(b.vx) * 0.7;
-            }
-            if (b.x - BALL_R < LANE_X && b.y > 102) {
-              b.x = LANE_X + BALL_R;
-              b.vx = Math.abs(b.vx) * 0.7;
-            }
-            if (b.x < LANE_X - 8) {
-              b.inLane = false;
-              b.vx = Math.min(b.vx, -5.2);
+          // 🎰 ランダムボーナススポットの出現・消滅管理
+          if (!gs.bonusSpot.active) {
+            gs.bonusSpawnCooldown -= 1;
+            if (gs.bonusSpawnCooldown <= 0) {
+              const spots = [
+                { x: 148, y: 170 },
+                { x: 105, y: 195 },
+                { x: 190, y: 195 },
+                { x: 148, y: 120 },
+              ];
+              const pick = spots[Math.floor(Math.random() * spots.length)];
+              gs.bonusSpot = {
+                active: true,
+                x: pick.x,
+                y: pick.y,
+                r: 22,
+                timer: 480, // 約8秒間出現
+              };
             }
           } else {
-            if (b.x + BALL_R > LANE_X) {
-              b.x = LANE_X - BALL_R;
-              b.vx = -Math.abs(b.vx) * 0.8;
+            gs.bonusSpot.timer -= 1;
+            if (gs.bonusSpot.timer <= 0) {
+              gs.bonusSpot.active = false;
+              gs.bonusSpawnCooldown = 260;
             }
           }
 
-          if (!b.inLane) {
-            checkSlantWall(16, 405, 86, 468, 0.88);
-            checkSlantWall(LANE_X, 405, 226, 468, 0.88);
-
-            const lPivotX = 88;
-            const lPivotY = 470;
-            const fLen = 54;
-            const lx2 = lPivotX + Math.cos(gs.leftFlipperAngle) * fLen;
-            const ly2 = lPivotY + Math.sin(gs.leftFlipperAngle) * fLen;
-            checkSlantWall(
-              lPivotX,
-              lPivotY,
-              lx2,
-              ly2,
-              gs.leftPressed ? 1.75 : 0.82
-            );
-            if (
-              gs.leftPressed &&
-              Math.hypot(b.x - (lPivotX + lx2) / 2, b.y - (lPivotY + ly2) / 2) <
-                38
-            ) {
-              b.vy = -11.4;
-              b.vx = (b.x - lPivotX) * 0.14 + 1.5;
-            }
-
-            const rPivotX = 224;
-            const rPivotY = 470;
-            const rx2 = rPivotX - Math.cos(-gs.rightFlipperAngle) * fLen;
-            const ry2 = rPivotY + Math.sin(-gs.rightFlipperAngle) * fLen;
-            checkSlantWall(
-              rPivotX,
-              rPivotY,
-              rx2,
-              ry2,
-              gs.rightPressed ? 1.75 : 0.82
-            );
-            if (
-              gs.rightPressed &&
-              Math.hypot(b.x - (rPivotX + rx2) / 2, b.y - (rPivotY + ry2) / 2) <
-                38
-            ) {
-              b.vy = -11.4;
-              b.vx = (b.x - rPivotX) * 0.14 - 1.5;
-            }
-          }
-
-          let hitBumperIndex = -1;
-          for (let i = 0; i < gs.bumpers.length; i++) {
-            const bmp = gs.bumpers[i];
-            if (bmp.hitAnim > 0) bmp.hitAnim -= 0.04;
-            const dx = b.x - bmp.x;
-            const dy = b.y - bmp.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < BALL_R + bmp.r && dist > 0.001) {
-              const nx = dx / dist;
-              const ny = dy / dist;
-              b.x = bmp.x + nx * (BALL_R + bmp.r + 1);
-              b.y = bmp.y + ny * (BALL_R + bmp.r + 1);
-              const bounceSpeed = bmp.type === "chawan" ? 7.2 : 6.2;
-              b.vx = nx * bounceSpeed;
-              b.vy = ny * bounceSpeed - 1.0;
-
-              sfx.playBumper(bmp.type);
-              gs.score += bmp.points;
-              hitBumperIndex = i;
-              break;
-            }
-          }
-
-          if (hitBumperIndex !== -1) {
-            gs.bumpers.splice(hitBumperIndex, 1);
-            if (gs.bumpers.length === 0) {
-              gs.score += 500;
-              sfx.playClear();
-              showToast("🎉 全消しボーナス +500pt！");
-              gs.bumpers = generateStageBumpers(
-                gs.config.chapter,
-                gs.config.stage
-              ).map((item) => ({ ...item, hitAnim: 1 }));
-            }
-            setScore(gs.score);
-            if (gs.score > highScore) {
-              setHighScore(gs.score);
-              localStorage.setItem("binball_highscore", String(gs.score));
-            }
-
-            if (
-              !isEndless &&
-              !gs.stageFinished &&
-              gs.config.mode === "target" &&
-              gs.score >= gs.config.targetScore
-            ) {
-              gs.stageFinished = true;
-              sfx.playClear();
-              handleStageClearSuccess();
-            }
-          }
-
-          if (!b.inLane) {
-            for (const h of gs.holes) {
-              if (h.cooldown <= 0 && Math.hypot(b.x - h.x, b.y - h.y) < h.r + 3) {
-                h.cooldown = 35;
-                sfx.playHoleWarp();
-                const randAngle = (Math.random() - 0.5) * Math.PI * 1.4;
-                const spd = Math.max(4.5, Math.hypot(b.vx, b.vy) * 0.85);
-                b.vx = Math.sin(randAngle) * spd;
-                b.vy = Math.cos(randAngle) * spd;
-                break;
-              }
-            }
-          }
+          const leftTarget = gs.leftPressed ? -0.56 : 0.42;
+          const rightTarget = gs.rightPressed ? 0.56 : -0.42;
+          gs.leftFlipperAngle += (leftTarget - gs.leftFlipperAngle) * 0.48;
+          gs.rightFlipperAngle += (rightTarget - gs.rightFlipperAngle) * 0.48;
 
           gs.collectors.forEach((c) => {
-            if (
-              b.x + BALL_R > c.x &&
-              b.x - BALL_R < c.x + c.w &&
-              b.y + BALL_R > c.y &&
-              b.y - BALL_R < c.y + c.h
-            ) {
-              b.vy = Math.abs(b.vy) + 2.4;
-              b.y = c.y + c.h + BALL_R + 2;
-              sfx.playBumper("can");
+            c.x += c.vx * timeScale;
+            if (c.x < c.minX || c.x + c.w > c.maxX) {
+              c.vx *= -1;
             }
           });
 
-          gs.puddles.forEach((p) => {
-            const norm =
-              ((b.x - p.x) * (b.x - p.x)) / (p.rx * p.rx) +
-              ((b.y - p.y) * (b.y - p.y)) / (p.ry * p.ry);
-            if (norm < 1) {
-              b.vx *= 0.96;
-              b.vy *= 0.96;
+          const checkSlantWall = (
+            b: Ball,
+            x1: number,
+            y1: number,
+            x2: number,
+            y2: number,
+            boost = 0.84
+          ) => {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            const t = Math.max(
+              0,
+              Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / lenSq)
+            );
+            const cx = x1 + t * dx;
+            const cy = y1 + t * dy;
+            const distX = b.x - cx;
+            const distY = b.y - cy;
+            const dist = Math.hypot(distX, distY);
+            if (dist < BALL_R + 3 && dist > 0.001) {
+              const nx = distX / dist;
+              const ny = distY / dist;
+              b.x = cx + nx * (BALL_R + 3);
+              b.y = cy + ny * (BALL_R + 3);
+              const dot = b.vx * nx + b.vy * ny;
+              if (dot < 0) {
+                b.vx = (b.vx - 2 * dot * nx) * boost;
+                b.vy = (b.vy - 2 * dot * ny) * boost;
+              }
             }
-          });
+          };
 
-          if (!b.inLane) {
-            const maxSpd = 13.0;
-            const curSpd = Math.hypot(b.vx, b.vy);
-            if (curSpd > maxSpd) {
-              b.vx = (b.vx / curSpd) * maxSpd;
-              b.vy = (b.vy / curSpd) * maxSpd;
+          // 全アクティブボールの物理更新
+          const survivingBalls: Ball[] = [];
+
+          for (const b of gs.balls) {
+            if (!b.active) {
+              survivingBalls.push(b);
+              continue;
+            }
+
+            // 残像トレイル更新
+            b.trail.push({ x: b.x, y: b.y });
+            if (b.trail.length > 7) b.trail.shift();
+
+            const steps = 4;
+            for (let s = 0; s < steps; s++) {
+              b.vy += (GRAVITY * timeScale) / steps;
+              b.x += (b.vx * timeScale) / steps;
+              b.y += (b.vy * timeScale) / steps;
+
+              if (b.x - BALL_R < 16) {
+                b.x = 16 + BALL_R;
+                b.vx = Math.abs(b.vx) * 0.8;
+              }
+              if (b.y - BALL_R < 16) {
+                b.y = 16 + BALL_R;
+                b.vy = Math.abs(b.vy) * 0.8;
+              }
+
+              checkSlantWall(b, 255, 16, 332, 85, 0.94);
+
+              if (b.inLane) {
+                if (b.x + BALL_R > W - 12) {
+                  b.x = W - 12 - BALL_R;
+                  b.vx = -Math.abs(b.vx) * 0.7;
+                }
+                if (b.x - BALL_R < LANE_X && b.y > 102) {
+                  b.x = LANE_X + BALL_R;
+                  b.vx = Math.abs(b.vx) * 0.7;
+                }
+                if (b.x < LANE_X - 8) {
+                  b.inLane = false;
+                  b.vx = Math.min(b.vx, -4.6);
+                }
+              } else {
+                if (b.x + BALL_R > LANE_X) {
+                  b.x = LANE_X - BALL_R;
+                  b.vx = -Math.abs(b.vx) * 0.8;
+                }
+              }
+
+              if (!b.inLane) {
+                checkSlantWall(b, 16, 405, 86, 468, 0.86);
+                checkSlantWall(b, LANE_X, 405, 226, 468, 0.86);
+
+                // 左しゃもじフリッパー（根元と先端で打ち分け可能）
+                const lPivotX = 88;
+                const lPivotY = 470;
+                const fLen = 54;
+                const lx2 = lPivotX + Math.cos(gs.leftFlipperAngle) * fLen;
+                const ly2 = lPivotY + Math.sin(gs.leftFlipperAngle) * fLen;
+                checkSlantWall(
+                  b,
+                  lPivotX,
+                  lPivotY,
+                  lx2,
+                  ly2,
+                  gs.leftPressed ? 1.55 : 0.8
+                );
+                if (
+                  gs.leftPressed &&
+                  Math.hypot(b.x - (lPivotX + lx2) / 2, b.y - (lPivotY + ly2) / 2) <
+                    36
+                ) {
+                  const hitRatio = Math.max(0, Math.min(1, (b.x - lPivotX) / fLen));
+                  b.vy = -(8.6 + hitRatio * 2.2);
+                  b.vx = (hitRatio - 0.35) * 7.5;
+                }
+
+                // 右しゃもじフリッパー
+                const rPivotX = 224;
+                const rPivotY = 470;
+                const rx2 = rPivotX - Math.cos(-gs.rightFlipperAngle) * fLen;
+                const ry2 = rPivotY + Math.sin(-gs.rightFlipperAngle) * fLen;
+                checkSlantWall(
+                  b,
+                  rPivotX,
+                  rPivotY,
+                  rx2,
+                  ry2,
+                  gs.rightPressed ? 1.55 : 0.8
+                );
+                if (
+                  gs.rightPressed &&
+                  Math.hypot(b.x - (rPivotX + rx2) / 2, b.y - (rPivotY + ry2) / 2) <
+                    36
+                ) {
+                  const hitRatio = Math.max(0, Math.min(1, (rPivotX - b.x) / fLen));
+                  b.vy = -(8.6 + hitRatio * 2.2);
+                  b.vx = -(hitRatio - 0.35) * 7.5;
+                }
+
+                // 🎰 ボーナススポット判定（ヒットしたらスロット発動！）
+                if (
+                  gs.bonusSpot.active &&
+                  !slotOpenRef.current &&
+                  Math.hypot(b.x - gs.bonusSpot.x, b.y - gs.bonusSpot.y) <
+                    BALL_R + gs.bonusSpot.r
+                ) {
+                  gs.bonusSpot.active = false;
+                  gs.bonusSpawnCooldown = 360;
+                  b.vy = -6.5;
+                  sfx.playSlotTrigger();
+                  spawnParticles(gs.bonusSpot.x, gs.bonusSpot.y, "#facc15", 20);
+                  setSlotReels(["7️⃣", "💵", "🍙"]);
+                  setSlotStopped([false, false, false]);
+                  setSlotResultMsg("");
+                  setSlotOpen(true);
+                  break;
+                }
+              }
+
+              // バンパー衝突判定
+              let hitBumperIndex = -1;
+              for (let i = 0; i < gs.bumpers.length; i++) {
+                const bmp = gs.bumpers[i];
+                if (bmp.hitAnim > 0) bmp.hitAnim -= 0.04;
+                const dx = b.x - bmp.x;
+                const dy = b.y - bmp.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist < BALL_R + bmp.r && dist > 0.001) {
+                  const nx = dx / dist;
+                  const ny = dy / dist;
+                  b.x = bmp.x + nx * (BALL_R + bmp.r + 1);
+                  b.y = bmp.y + ny * (BALL_R + bmp.r + 1);
+                  const bounceSpeed = bmp.type === "chawan" ? 6.0 : 5.2;
+                  b.vx = nx * bounceSpeed;
+                  b.vy = ny * bounceSpeed - 0.8;
+
+                  gs.combo += 1;
+                  setComboDisplay(gs.combo);
+
+                  const mult =
+                    gs.combo >= 10 ? 2.0 : gs.combo >= 5 ? 1.5 : gs.combo >= 2 ? 1.2 : 1.0;
+                  const gained = Math.round(bmp.points * mult);
+
+                  sfx.playBumper(bmp.type, gs.combo);
+                  gs.score += gained;
+                  gs.shakeFrames = gs.combo >= 10 ? 7 : 4;
+                  gs.hitStopFrames = 2; // 気持ちいいヒットストップ
+
+                  const pColor =
+                    bmp.type === "satsutaba"
+                      ? "#22c55e"
+                      : bmp.type === "chawan"
+                      ? "#38bdf8"
+                      : "#facc15";
+                  spawnParticles(bmp.x, bmp.y, pColor, gs.combo >= 10 ? 16 : 10);
+                  addFloatingText(
+                    bmp.x,
+                    bmp.y - 10,
+                    gs.combo >= 10 ? `🔥+${gained}!!` : `+${gained}!`,
+                    gs.combo >= 10 ? "#dc2626" : "#b45309"
+                  );
+
+                  hitBumperIndex = i;
+                  break;
+                }
+              }
+
+              if (hitBumperIndex !== -1) {
+                gs.bumpers.splice(hitBumperIndex, 1);
+                if (gs.bumpers.length === 0) {
+                  gs.score += 1000;
+                  gs.flashAlpha = 0.75;
+                  gs.shakeFrames = 14;
+                  sfx.playJackpot();
+                  triggerBanner("🎊 全消し大当たり！ +1,000pt 🎊", 1100);
+                  spawnParticles(150, 200, "#facc15", 30);
+                  gs.bumpers = generateStageBumpers(
+                    gs.config.chapter,
+                    gs.config.stage
+                  ).map((item) => ({ ...item, hitAnim: 1 }));
+                }
+                setScore(gs.score);
+                if (gs.score > highScore) {
+                  setHighScore(gs.score);
+                  localStorage.setItem("binball_highscore", String(gs.score));
+                }
+
+                if (
+                  !isEndless &&
+                  !gs.stageFinished &&
+                  !gs.goalAchieved &&
+                  gs.score >= gs.config.targetScore
+                ) {
+                  handleGoalReached();
+                }
+              }
+
+              // 破れ穴ワープ
+              if (!b.inLane) {
+                for (const h of gs.holes) {
+                  if (h.cooldown <= 0 && Math.hypot(b.x - h.x, b.y - h.y) < h.r + 3) {
+                    h.cooldown = 35;
+                    sfx.playHoleWarp();
+                    const randAngle = (Math.random() - 0.5) * Math.PI * 1.4;
+                    const spd = Math.max(4.0, Math.hypot(b.vx, b.vy) * 0.85);
+                    b.vx = Math.sin(randAngle) * spd;
+                    b.vy = Math.cos(randAngle) * spd;
+                    break;
+                  }
+                }
+              }
+
+              // 借金取りブロック
+              gs.collectors.forEach((c) => {
+                if (
+                  b.x + BALL_R > c.x &&
+                  b.x - BALL_R < c.x + c.w &&
+                  b.y + BALL_R > c.y &&
+                  b.y - BALL_R < c.y + c.h
+                ) {
+                  b.vy = Math.abs(b.vy) + 1.8;
+                  b.y = c.y + c.h + BALL_R + 2;
+                  sfx.playBumper("can", 1);
+                }
+              });
+
+              // 雨漏り水たまり減速
+              gs.puddles.forEach((p) => {
+                const norm =
+                  ((b.x - p.x) * (b.x - p.x)) / (p.rx * p.rx) +
+                  ((b.y - p.y) * (b.y - p.y)) / (p.ry * p.ry);
+                if (norm < 1) {
+                  b.vx *= 0.96;
+                  b.vy *= 0.96;
+                }
+              });
+
+              // 最高速度リミッター（9.8に抑えて目で追いやすく）
+              if (!b.inLane) {
+                const maxSpd = 9.8;
+                const curSpd = Math.hypot(b.vx, b.vy);
+                if (curSpd > maxSpd) {
+                  b.vx = (b.vx / curSpd) * maxSpd;
+                  b.vy = (b.vy / curSpd) * maxSpd;
+                }
+              }
+            }
+
+            if (b.y <= H + 12) {
+              survivingBalls.push(b);
+            }
+          }
+
+          gs.balls = survivingBalls;
+
+          // すべての玉が溝に落ちた場合のみ残機減少
+          if (gs.balls.length === 0 && !gs.stageFinished) {
+            sfx.playLost();
+            gs.combo = 0;
+            setComboDisplay(0);
+            showToast("溝に落ちた！");
+            gs.ballsLeft -= 1;
+            setBallsLeft(gs.ballsLeft);
+
+            if (gs.ballsLeft <= 0) {
+              gs.stageFinished = true;
+              setPhase("game_over");
+            } else {
+              gs.balls = [createLaneBall()];
             }
           }
         }
+      }
 
-        if (b.y > H + 12 && !gs.stageFinished) {
-          sfx.playLost();
-          showToast("溝に落ちた！");
-          gs.ballsLeft -= 1;
-          setBallsLeft(gs.ballsLeft);
+      // パーティクル＆フローティング文字の更新
+      gs.particles = gs.particles.filter((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.12;
+        p.life -= 1;
+        return p.life > 0;
+      });
 
-          if (gs.ballsLeft <= 0) {
-            gs.stageFinished = true;
-            setPhase("game_over");
-          } else {
-            gs.ball = {
-              x: 316,
-              y: 452,
-              vx: 0,
-              vy: 0,
-              inLane: true,
-              active: false,
-            };
-          }
-        }
+      gs.floatingTexts = gs.floatingTexts.filter((ft) => {
+        ft.y -= 0.9;
+        ft.life -= 1;
+        return ft.life > 0;
+      });
+
+      if (gs.flashAlpha > 0) {
+        gs.flashAlpha = Math.max(0, gs.flashAlpha - 0.04);
       }
 
       // --- 描画処理 ---
-      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      if (gs.shakeFrames > 0) {
+        gs.shakeFrames -= 1;
+        const sx = (Math.random() - 0.5) * 7;
+        const sy = (Math.random() - 0.5) * 7;
+        ctx.translate(sx, sy);
+      }
 
+      ctx.clearRect(-10, -10, W + 20, H + 20);
+
+      // サバイバル目標達成後は成金ゴールド背景に変化！
+      const isGoldenRush = gs.goalAchieved && gs.config.mode === "survival";
       const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-      if (chapter === 1) {
+      if (chapter === 5 || isGoldenRush) {
+        bgGrad.addColorStop(0, "#fef08a");
+        bgGrad.addColorStop(0.5, "#facc15");
+        bgGrad.addColorStop(1, "#eab308");
+      } else if (chapter === 1) {
         bgGrad.addColorStop(0, "#faf6eb");
         bgGrad.addColorStop(1, "#e6d5b8");
       } else if (chapter === 2) {
@@ -1005,18 +1475,15 @@ export default function BinBallPage() {
       } else if (chapter === 3) {
         bgGrad.addColorStop(0, "#78350f");
         bgGrad.addColorStop(1, "#451a03");
-      } else if (chapter === 4) {
+      } else {
         bgGrad.addColorStop(0, "#f8fafc");
         bgGrad.addColorStop(1, "#e2e8f0");
-      } else {
-        bgGrad.addColorStop(0, "#fef08a");
-        bgGrad.addColorStop(0.5, "#facc15");
-        bgGrad.addColorStop(1, "#eab308");
       }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
-      if (chapter === 4) {
+      // 障子・格子背景
+      if (chapter === 4 && !isGoldenRush) {
         ctx.strokeStyle = "#334155";
         ctx.lineWidth = 2;
         for (let gx = 40; gx < LANE_X; gx += 48) {
@@ -1032,13 +1499,13 @@ export default function BinBallPage() {
         }
       } else {
         const barColor =
-          chapter === 3
+          chapter === 3 && !isGoldenRush
             ? "#292524"
-            : chapter === 5
+            : chapter === 5 || isGoldenRush
             ? "#b45309"
             : "#854d0e";
         ctx.strokeStyle = barColor;
-        ctx.lineWidth = chapter === 3 ? 6 : 4;
+        ctx.lineWidth = chapter === 3 && !isGoldenRush ? 6 : 4;
         for (let gx = 62; gx < LANE_X; gx += 58) {
           ctx.beginPath();
           ctx.moveTo(gx, 16);
@@ -1053,9 +1520,9 @@ export default function BinBallPage() {
         }
       }
 
-      if (chapter === 5) {
+      if (chapter === 5 || isGoldenRush) {
         ctx.save();
-        ctx.fillStyle = "rgba(180, 83, 9, 0.14)";
+        ctx.fillStyle = "rgba(180, 83, 9, 0.16)";
         ctx.font = "44px sans-serif";
         ctx.textAlign = "center";
         ctx.fillText("💰", 95, 110);
@@ -1064,7 +1531,7 @@ export default function BinBallPage() {
         ctx.restore();
       }
 
-      // 左右どこでもタップガイド＆ハイライト
+      // 左右タップハイライト
       const halfW = LANE_X / 2;
       if (gs.leftPressed) {
         ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
@@ -1078,7 +1545,9 @@ export default function BinBallPage() {
       ctx.save();
       ctx.setLineDash([6, 6]);
       ctx.strokeStyle =
-        chapter === 3 ? "rgba(254, 243, 199, 0.28)" : "rgba(120, 53, 15, 0.25)";
+        chapter === 3 && !isGoldenRush
+          ? "rgba(254, 243, 199, 0.28)"
+          : "rgba(120, 53, 15, 0.25)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(halfW, 330);
@@ -1087,13 +1556,15 @@ export default function BinBallPage() {
       ctx.restore();
 
       ctx.fillStyle =
-        chapter === 3 ? "rgba(254, 243, 199, 0.55)" : "rgba(120, 53, 15, 0.45)";
+        chapter === 3 && !isGoldenRush
+          ? "rgba(254, 243, 199, 0.55)"
+          : "rgba(120, 53, 15, 0.45)";
       ctx.font = "bold 11px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("◀ 左半分タップ", 82, 355);
       ctx.fillText("右半分タップ ▶", 224, 355);
 
-      // 雨漏り水たまり（波紋リングイラスト付き）
+      // 雨漏り水たまり
       gs.puddles.forEach((p) => {
         ctx.fillStyle = "rgba(56, 189, 248, 0.42)";
         ctx.beginPath();
@@ -1146,13 +1617,43 @@ export default function BinBallPage() {
         ctx.fillText("🌀", h.x, h.y + 3);
       });
 
+      // 🎰 招き猫ボーナススポット描画
+      if (gs.bonusSpot.active) {
+        const pulse = Math.sin(Date.now() / 110) * 3;
+        ctx.save();
+        ctx.translate(gs.bonusSpot.x, gs.bonusSpot.y);
+
+        ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
+        ctx.beginPath();
+        ctx.arc(0, 0, gs.bonusSpot.r + 7 + pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#dc2626";
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, gs.bonusSpot.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fef08a";
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("🎰SLOT", 0, -2);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 9px sans-serif";
+        ctx.fillText("当てろ!", 0, 10);
+        ctx.restore();
+      }
+
       // 外枠・レーン壁・右上カーブガイド
+      const hasLaneBall = gs.balls.some((b) => b.inLane);
       ctx.strokeStyle = "#451a03";
       ctx.lineWidth = 8;
       ctx.strokeRect(12, 12, W - 24, H - 16);
 
       ctx.beginPath();
-      ctx.moveTo(LANE_X, b.inLane ? 102 : 16);
+      ctx.moveTo(LANE_X, hasLaneBall ? 102 : 16);
       ctx.lineTo(LANE_X, H - 8);
       ctx.stroke();
 
@@ -1169,7 +1670,7 @@ export default function BinBallPage() {
       ctx.lineTo(226, 468);
       ctx.stroke();
 
-      // --- ターゲットバンパーのベクターイラスト描画 ---
+      // バンパー描画
       gs.bumpers.forEach((bmp) => {
         const scale = 1 + Math.max(0, bmp.hitAnim) * 0.22;
         ctx.save();
@@ -1303,7 +1804,7 @@ export default function BinBallPage() {
         ctx.restore();
       });
 
-      // グラサン借金取りキャラクターイラスト描画
+      // 借金取り描画
       gs.collectors.forEach((c) => {
         ctx.save();
         ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
@@ -1357,7 +1858,7 @@ export default function BinBallPage() {
         ctx.restore();
       });
 
-      // 木製しゃもじフリッパーイラスト描画
+      // 木製しゃもじフリッパー描画
       const drawShamojiFlipper = (
         px: number,
         py: number,
@@ -1462,7 +1963,8 @@ export default function BinBallPage() {
         ctx.fill();
       }
 
-      if (b.inLane && !b.active && !gs.charging) {
+      const waitingLaneBall = gs.balls.find((b) => b.inLane && !b.active);
+      if (waitingLaneBall && !gs.charging) {
         const pulse = Math.sin(Date.now() / 180) * 3;
         ctx.fillStyle = "rgba(220, 38, 38, 0.94)";
         ctx.beginPath();
@@ -1474,29 +1976,83 @@ export default function BinBallPage() {
         ctx.fillText("↓ 引いて離す", 279, 422 + pulse);
       }
 
-      // ラムネビー玉イラスト描画
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.fillStyle = "#38bdf8";
-      ctx.beginPath();
-      ctx.arc(0, 0, BALL_R, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      // パーティクル描画
+      gs.particles.forEach((p) => {
+        ctx.globalAlpha = Math.min(1, p.life / 12);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
 
-      ctx.strokeStyle = "#fef08a";
-      ctx.lineWidth = 2.2;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-3, -4);
-      ctx.quadraticCurveTo(3, 0, -2, 5);
-      ctx.stroke();
+      // 全ラムネビー玉＆残像トレイル描画
+      const isFeverBall = gs.combo >= 10 || gs.balls.length >= 2;
+      gs.balls.forEach((b) => {
+        // 光の尾（トレイル）
+        b.trail.forEach((pt, idx) => {
+          const ratio = (idx + 1) / b.trail.length;
+          ctx.fillStyle = isFeverBall
+            ? `rgba(250, 204, 21, ${ratio * 0.45})`
+            : `rgba(56, 189, 248, ${ratio * 0.35})`;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, BALL_R * ratio * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+        });
 
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(-2.8, -2.8, 2.3, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.save();
+        ctx.translate(b.x, b.y);
+
+        if (isFeverBall) {
+          ctx.fillStyle = "rgba(250, 204, 21, 0.45)";
+          ctx.beginPath();
+          ctx.arc(0, 0, BALL_R + 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = isFeverBall ? "#facc15" : "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(0, 0, BALL_R, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.strokeStyle = isFeverBall ? "#dc2626" : "#fef08a";
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-3, -4);
+        ctx.quadraticCurveTo(3, 0, -2, 5);
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(-2.8, -2.8, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // フローティングスコア描画
+      gs.floatingTexts.forEach((ft) => {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, ft.life / 14);
+        ctx.font = "900 15px sans-serif";
+        ctx.textAlign = "center";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3.5;
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      });
+
+      // 全消し／大当たりフラッシュ
+      if (gs.flashAlpha > 0) {
+        ctx.fillStyle = `rgba(254, 240, 138, ${gs.flashAlpha})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
       ctx.restore();
 
       animId = requestAnimationFrame(updateAndDraw);
@@ -1504,7 +2060,7 @@ export default function BinBallPage() {
 
     animId = requestAnimationFrame(updateAndDraw);
     return () => cancelAnimationFrame(animId);
-  }, [phase, chapter, highScore, isEndless]);
+  }, [phase, chapter, highScore, isEndless, handleGoalReached]);
 
   const toggleMute = () => {
     sfx.muted = !muted;
@@ -1531,6 +2087,11 @@ export default function BinBallPage() {
           <span style={{ color: "#fbbf24" }}>
             {score}/{currentCfg.targetScore}pt
           </span>
+          {comboDisplay >= 2 && (
+            <span style={{ color: "#f87171", fontWeight: 900 }}>
+              🔥{comboDisplay}連
+            </span>
+          )}
           <span>{"🔵".repeat(Math.max(0, ballsLeft))}</span>
           <span style={{ color: "#fb7185" }}>
             {isEndless ? "∞" : `${timeLeft}s`}
@@ -1570,6 +2131,158 @@ export default function BinBallPage() {
             {muted ? "🔇" : "🔊"}
           </button>
         </div>
+
+        {/* 🎉 目標達成／全消しカットインバナー */}
+        {bannerCutin && (
+          <div
+            style={{
+              position: "fixed",
+              top: "28%",
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 60,
+              background: "linear-gradient(90deg, #dc2626, #f59e0b, #dc2626)",
+              color: "#fff",
+              padding: "10px 18px",
+              borderRadius: "16px",
+              border: "3px solid #fef08a",
+              fontSize: "15px",
+              fontWeight: 900,
+              whiteSpace: "nowrap",
+              boxShadow: "0 8px 25px rgba(0,0,0,0.45)",
+            }}
+          >
+            {bannerCutin}
+          </div>
+        )}
+
+        {/* 🎰 ビンボースロット・オーバーレイ */}
+        {slotOpen && (
+          <div
+            onPointerDown={handleSlotTap}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 70,
+              backgroundColor: "rgba(0,0,0,0.72)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                maxWidth: "330px",
+                background: "linear-gradient(180deg, #fef08a, #f59e0b)",
+                border: "4px solid #78350f",
+                borderRadius: "24px",
+                padding: "18px 14px",
+                textAlign: "center",
+                boxShadow: "0 12px 32px rgba(0,0,0,0.6)",
+              }}
+            >
+              <div
+                style={{
+                  display: "inline-block",
+                  backgroundColor: "#dc2626",
+                  color: "#fff",
+                  fontSize: "11px",
+                  fontWeight: 900,
+                  padding: "3px 12px",
+                  borderRadius: "999px",
+                  marginBottom: "6px",
+                }}
+              >
+                🎰 ボーナススポット命中！
+              </div>
+              <div
+                style={{
+                  fontSize: "20px",
+                  fontWeight: 900,
+                  color: "#451a03",
+                  marginBottom: "12px",
+                }}
+              >
+                ビンボースロット発動！
+              </div>
+
+              {/* 3リール表示 */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: "8px",
+                  backgroundColor: "#451a03",
+                  padding: "10px",
+                  borderRadius: "16px",
+                  marginBottom: "12px",
+                }}
+              >
+                {slotReels.map((sym, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      backgroundColor: slotStopped[idx] ? "#ffffff" : "#fef3c7",
+                      borderRadius: "12px",
+                      height: "76px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: "40px",
+                      border: slotStopped[idx]
+                        ? "3px solid #dc2626"
+                        : "3px solid #d97706",
+                    }}
+                  >
+                    {sym}
+                  </div>
+                ))}
+              </div>
+
+              {slotResultMsg ? (
+                <div
+                  style={{
+                    backgroundColor: "#dc2626",
+                    color: "#fef08a",
+                    padding: "10px",
+                    borderRadius: "12px",
+                    fontSize: "14px",
+                    fontWeight: 900,
+                  }}
+                >
+                  {slotResultMsg}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    backgroundColor: "#15803d",
+                    color: "#fff",
+                    padding: "12px",
+                    borderRadius: "14px",
+                    fontSize: "15px",
+                    fontWeight: 900,
+                    boxShadow: "0 4px 0 #14532d",
+                  }}
+                >
+                  👇 画面タップでリールを止めろ！
+                </div>
+              )}
+
+              <div
+                style={{
+                  marginTop: "10px",
+                  fontSize: "10px",
+                  fontWeight: 800,
+                  color: "#451a03",
+                }}
+              >
+                7️⃣×3：玉10個降下 ／ 💵×3：玉6個降下 ／ 🍙×3：残機回復
+              </div>
+            </div>
+          </div>
+        )}
 
         {toastMsg && (
           <div
@@ -1654,7 +2367,7 @@ export default function BinBallPage() {
                 <p className="prologue-text">
                   破れ障子の四畳半から雨漏りアパート、借金取り、質屋の蔵を経て、
                   <br />
-                  目指せ一攫千金・札束風呂の成金御殿！
+                  🎰スロット大当たりで目指せ札束風呂の成金御殿！
                 </p>
               </div>
 
@@ -1897,13 +2610,11 @@ export default function BinBallPage() {
       </div>
 
       <a
-        href="https://okura-tataki.vercel.app/"
-        target="_blank"
-        rel="noopener noreferrer"
+        href="https://minigames.vercel.app/"
         className="series-bar"
       >
-        <span>🎮 SUN ミニゲームシリーズ</span>
-        <span style={{ color: "#15803d" }}>第1弾『オクラたたき』へ →</span>
+        <span>🎮 SUN ミニゲーム広場</span>
+        <span style={{ color: "#15803d" }}>他のゲームも遊ぶ →</span>
       </a>
 
       <div className="footer-links">
