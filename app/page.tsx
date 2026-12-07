@@ -2610,7 +2610,7 @@ export default function BinBallPage() {
       </div>
 
       <a
-        href="https://minigames.vercel.app/"
+        href="https://sun-minigames.vercel.app/"
         className="series-bar"
       >
         <span>🎮 SUN ミニゲーム広場</span>
