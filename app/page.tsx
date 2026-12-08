@@ -668,6 +668,20 @@ export default function BinBallPage() {
     }
   }, []);
 
+  // 忍者AdMax 広告スクリプトの動的挿入（タイトル・リザルト画面復帰時にも対応）
+  useEffect(() => {
+    if (phase === "playing") return;
+    const slot = document.getElementById("ad-banner-slot");
+    if (!slot) return;
+    if (slot.querySelector("script")) return;
+
+    slot.innerHTML = "";
+    const script = document.createElement("script");
+    script.src = "https://adm.shinobi.jp/s/3cd1205cf0c5a1d17195c614c7fc7925";
+    script.async = true;
+    slot.appendChild(script);
+  }, [phase]);
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(""), 1400);
@@ -2604,10 +2618,17 @@ export default function BinBallPage() {
         </div>
       </div>
 
-      <div id="ad-banner-slot" className="ad-slot-box">
-        <div style={{ fontWeight: 800 }}>SPONSORED LINK / 広告スペース</div>
-        <div>（ここに無料広告バナーコードを配置できます）</div>
-      </div>
+      <div
+        id="ad-banner-slot"
+        className="ad-slot-box"
+        style={{
+          minHeight: "50px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      />
 
       <a
         href="https://sun-minigames.vercel.app/"
