@@ -461,7 +461,6 @@ const W = 340;
 const H = 540;
 const LANE_X = 296;
 const BALL_R = 8.5;
-// 玉の動きを「狙い打ちしやすく爽快」なちょうどいい速度にチューニング
 const GRAVITY = 0.115;
 
 // --- SVG主人公イラストコンポーネント ---
@@ -594,13 +593,13 @@ export default function BinBallPage() {
   const [clearedMax, setClearedMax] = useState<number>(0);
   const [toastMsg, setToastMsg] = useState<string>("");
 
-  // --- 🎰 ビンボースロット用のUIステート ---
+  // --- ビンボースロット用のUIステート ---
   const [slotOpen, setSlotOpen] = useState<boolean>(false);
   const [slotReels, setSlotReels] = useState<SlotSymbol[]>(["7️⃣", "7️⃣", "7️⃣"]);
   const [slotStopped, setSlotStopped] = useState<boolean[]>([false, false, false]);
   const [slotResultMsg, setSlotResultMsg] = useState<string>("");
 
-  // --- 🎉 目標達成カットイン／全消しフラッシュ ---
+  // --- 目標達成カットイン／全消しフラッシュ ---
   const [bannerCutin, setBannerCutin] = useState<string>("");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -668,20 +667,6 @@ export default function BinBallPage() {
     }
   }, []);
 
-  // 忍者AdMax 広告スクリプトの動的挿入（タイトル・リザルト画面復帰時にも対応）
-  useEffect(() => {
-    if (phase === "playing") return;
-    const slot = document.getElementById("ad-banner-slot");
-    if (!slot) return;
-    if (slot.querySelector("script")) return;
-
-    slot.innerHTML = "";
-    const script = document.createElement("script");
-    script.src = "https://adm.shinobi.jp/s/3cd1205cf0c5a1d17195c614c7fc7925";
-    script.async = true;
-    slot.appendChild(script);
-  }, [phase]);
-
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(""), 1400);
@@ -720,7 +705,7 @@ export default function BinBallPage() {
     });
   };
 
-  // 🎰 スロットの回転アニメーション制御
+  // スロットの回転アニメーション制御
   useEffect(() => {
     if (!slotOpen) return;
     const interval = setInterval(() => {
@@ -735,14 +720,13 @@ export default function BinBallPage() {
     return () => clearInterval(interval);
   }, [slotOpen, slotStopped]);
 
-  // 🎰 スロットを1リールずつタップで止める処理
+  // スロットを1リールずつタップで止める処理
   const handleSlotTap = () => {
     if (!slotOpen || slotResultMsg) return;
 
     const nextIdx = slotStopped.findIndex((s) => !s);
     if (nextIdx === -1) return;
 
-    // プレイヤーが気持ちよく当たりやすいように少しアシスト補正（1リール目と揃えやすくする）
     const updatedReels = [...slotReels];
     if (nextIdx > 0 && Math.random() < 0.42) {
       updatedReels[nextIdx] = updatedReels[0];
@@ -757,7 +741,6 @@ export default function BinBallPage() {
       nextIdx > 0 && updatedReels[nextIdx] === updatedReels[0];
     sfx.playReelStop(isMatchSoFar);
 
-    // 3リールすべて止まったら結果判定！
     if (nextIdx === 2) {
       const [r1, r2, r3] = updatedReels;
       const gs = gameStateRef.current;
@@ -769,15 +752,15 @@ export default function BinBallPage() {
       if (r1 === r2 && r2 === r3) {
         sfx.playJackpot();
         if (r1 === "7️⃣") {
-          spawnCount = 10; // 倍増！10球追加降下（計11球の嵐）
+          spawnCount = 10;
           bonusPts = 2000;
           msg = "🎊 777大当たり！玉10個降下＋2,000pt！";
         } else if (r1 === "💵") {
-          spawnCount = 6; // 倍増！6球追加降下
+          spawnCount = 6;
           bonusPts = 1000;
           msg = "💰 札束揃い！玉6個降下＋1,000pt！";
         } else if (r1 === "🍙") {
-          spawnCount = 2; // 小当たりでも2球追加＋ライフ回復
+          spawnCount = 2;
           bonusPts = 500;
           gs.ballsLeft += 1;
           setBallsLeft(gs.ballsLeft);
@@ -788,7 +771,6 @@ export default function BinBallPage() {
           msg = "👻 貧乏神揃い！逆転玉2個追加！";
         }
       } else if (r1 === r2 || r2 === r3 || r1 === r3) {
-        // リーチ惜しい賞（2つ揃いでも2球サービス！）
         sfx.playClear();
         spawnCount = 2;
         bonusPts = 300;
@@ -809,7 +791,6 @@ export default function BinBallPage() {
           localStorage.setItem("binball_highscore", String(gs.score));
         }
 
-        // 上空から大量のラムネビー玉をジャラジャラ降らせる！
         for (let i = 0; i < spawnCount; i++) {
           gs.balls.push({
             id: Date.now() + Math.random() + i,
@@ -832,7 +813,6 @@ export default function BinBallPage() {
         setSlotOpen(false);
         setSlotResultMsg("");
 
-        // スロットのボーナス点で目標達成した場合のチェック
         if (
           !isEndless &&
           !gs.stageFinished &&
@@ -1013,7 +993,6 @@ export default function BinBallPage() {
     }
   }, [chapter, stage, clearedMax]);
 
-  // 🎉 目標スコア到達時のスローモーション＆黄金カットイン演出
   const handleGoalReached = useCallback(() => {
     const gs = gameStateRef.current;
     if (gs.goalAchieved || gs.stageFinished) return;
@@ -1024,7 +1003,6 @@ export default function BinBallPage() {
     spawnParticles(150, 220, "#facc15", 32);
 
     if (gs.config.mode === "target") {
-      // 第1〜3章：0.85秒スローモーション余韻を見せてからクリア画面へ
       gs.slowMoFrames = 48;
       triggerBanner("🎉 目標達成！成金大逆転！！", 950);
       setTimeout(() => {
@@ -1034,7 +1012,6 @@ export default function BinBallPage() {
         }
       }, 850);
     } else {
-      // 第4〜5章（サバイバル）：達成後は背景が黄金の成金ラッシュに変化！
       triggerBanner("👑 目標突破！成金ゴールデンラッシュ！", 1400);
     }
   }, [handleStageClearSuccess]);
@@ -1076,8 +1053,6 @@ export default function BinBallPage() {
       if (!ctx) return;
 
       const gs = gameStateRef.current;
-
-      // スロット回転中は物理演算を一時停止して描画だけ維持
       const isPaused = slotOpenRef.current;
 
       if (!isPaused) {
@@ -1095,7 +1070,6 @@ export default function BinBallPage() {
             if (h.cooldown > 0) h.cooldown -= 1;
           });
 
-          // 🎰 ランダムボーナススポットの出現・消滅管理
           if (!gs.bonusSpot.active) {
             gs.bonusSpawnCooldown -= 1;
             if (gs.bonusSpawnCooldown <= 0) {
@@ -1111,7 +1085,7 @@ export default function BinBallPage() {
                 x: pick.x,
                 y: pick.y,
                 r: 22,
-                timer: 480, // 約8秒間出現
+                timer: 480,
               };
             }
           } else {
@@ -1167,7 +1141,6 @@ export default function BinBallPage() {
             }
           };
 
-          // 全アクティブボールの物理更新
           const survivingBalls: Ball[] = [];
 
           for (const b of gs.balls) {
@@ -1176,7 +1149,6 @@ export default function BinBallPage() {
               continue;
             }
 
-            // 残像トレイル更新
             b.trail.push({ x: b.x, y: b.y });
             if (b.trail.length > 7) b.trail.shift();
 
@@ -1221,7 +1193,6 @@ export default function BinBallPage() {
                 checkSlantWall(b, 16, 405, 86, 468, 0.86);
                 checkSlantWall(b, LANE_X, 405, 226, 468, 0.86);
 
-                // 左しゃもじフリッパー（根元と先端で打ち分け可能）
                 const lPivotX = 88;
                 const lPivotY = 470;
                 const fLen = 54;
@@ -1245,7 +1216,6 @@ export default function BinBallPage() {
                   b.vx = (hitRatio - 0.35) * 7.5;
                 }
 
-                // 右しゃもじフリッパー
                 const rPivotX = 224;
                 const rPivotY = 470;
                 const rx2 = rPivotX - Math.cos(-gs.rightFlipperAngle) * fLen;
@@ -1268,7 +1238,6 @@ export default function BinBallPage() {
                   b.vx = -(hitRatio - 0.35) * 7.5;
                 }
 
-                // 🎰 ボーナススポット判定（ヒットしたらスロット発動！）
                 if (
                   gs.bonusSpot.active &&
                   !slotOpenRef.current &&
@@ -1288,7 +1257,6 @@ export default function BinBallPage() {
                 }
               }
 
-              // バンパー衝突判定
               let hitBumperIndex = -1;
               for (let i = 0; i < gs.bumpers.length; i++) {
                 const bmp = gs.bumpers[i];
@@ -1315,7 +1283,7 @@ export default function BinBallPage() {
                   sfx.playBumper(bmp.type, gs.combo);
                   gs.score += gained;
                   gs.shakeFrames = gs.combo >= 10 ? 7 : 4;
-                  gs.hitStopFrames = 2; // 気持ちいいヒットストップ
+                  gs.hitStopFrames = 2;
 
                   const pColor =
                     bmp.type === "satsutaba"
@@ -1366,7 +1334,6 @@ export default function BinBallPage() {
                 }
               }
 
-              // 破れ穴ワープ
               if (!b.inLane) {
                 for (const h of gs.holes) {
                   if (h.cooldown <= 0 && Math.hypot(b.x - h.x, b.y - h.y) < h.r + 3) {
@@ -1381,7 +1348,6 @@ export default function BinBallPage() {
                 }
               }
 
-              // 借金取りブロック
               gs.collectors.forEach((c) => {
                 if (
                   b.x + BALL_R > c.x &&
@@ -1395,7 +1361,6 @@ export default function BinBallPage() {
                 }
               });
 
-              // 雨漏り水たまり減速
               gs.puddles.forEach((p) => {
                 const norm =
                   ((b.x - p.x) * (b.x - p.x)) / (p.rx * p.rx) +
@@ -1406,7 +1371,6 @@ export default function BinBallPage() {
                 }
               });
 
-              // 最高速度リミッター（9.8に抑えて目で追いやすく）
               if (!b.inLane) {
                 const maxSpd = 9.8;
                 const curSpd = Math.hypot(b.vx, b.vy);
@@ -1424,7 +1388,6 @@ export default function BinBallPage() {
 
           gs.balls = survivingBalls;
 
-          // すべての玉が溝に落ちた場合のみ残機減少
           if (gs.balls.length === 0 && !gs.stageFinished) {
             sfx.playLost();
             gs.combo = 0;
@@ -1443,7 +1406,6 @@ export default function BinBallPage() {
         }
       }
 
-      // パーティクル＆フローティング文字の更新
       gs.particles = gs.particles.filter((p) => {
         p.x += p.vx;
         p.y += p.vy;
@@ -1473,7 +1435,6 @@ export default function BinBallPage() {
 
       ctx.clearRect(-10, -10, W + 20, H + 20);
 
-      // サバイバル目標達成後は成金ゴールド背景に変化！
       const isGoldenRush = gs.goalAchieved && gs.config.mode === "survival";
       const bgGrad = ctx.createLinearGradient(0, 0, W, H);
       if (chapter === 5 || isGoldenRush) {
@@ -1496,7 +1457,6 @@ export default function BinBallPage() {
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
-      // 障子・格子背景
       if (chapter === 4 && !isGoldenRush) {
         ctx.strokeStyle = "#334155";
         ctx.lineWidth = 2;
@@ -1545,7 +1505,6 @@ export default function BinBallPage() {
         ctx.restore();
       }
 
-      // 左右タップハイライト
       const halfW = LANE_X / 2;
       if (gs.leftPressed) {
         ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
@@ -1578,7 +1537,6 @@ export default function BinBallPage() {
       ctx.fillText("◀ 左半分タップ", 82, 355);
       ctx.fillText("右半分タップ ▶", 224, 355);
 
-      // 雨漏り水たまり
       gs.puddles.forEach((p) => {
         ctx.fillStyle = "rgba(56, 189, 248, 0.42)";
         ctx.beginPath();
@@ -1604,7 +1562,6 @@ export default function BinBallPage() {
         ctx.stroke();
       });
 
-      // 破れ穴ギミック
       gs.holes.forEach((h) => {
         const spikes = 10;
         ctx.fillStyle = "#ffffff";
@@ -1631,7 +1588,6 @@ export default function BinBallPage() {
         ctx.fillText("🌀", h.x, h.y + 3);
       });
 
-      // 🎰 招き猫ボーナススポット描画
       if (gs.bonusSpot.active) {
         const pulse = Math.sin(Date.now() / 110) * 3;
         ctx.save();
@@ -1660,7 +1616,6 @@ export default function BinBallPage() {
         ctx.restore();
       }
 
-      // 外枠・レーン壁・右上カーブガイド
       const hasLaneBall = gs.balls.some((b) => b.inLane);
       ctx.strokeStyle = "#451a03";
       ctx.lineWidth = 8;
@@ -1684,7 +1639,6 @@ export default function BinBallPage() {
       ctx.lineTo(226, 468);
       ctx.stroke();
 
-      // バンパー描画
       gs.bumpers.forEach((bmp) => {
         const scale = 1 + Math.max(0, bmp.hitAnim) * 0.22;
         ctx.save();
@@ -1818,7 +1772,6 @@ export default function BinBallPage() {
         ctx.restore();
       });
 
-      // 借金取り描画
       gs.collectors.forEach((c) => {
         ctx.save();
         ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
@@ -1872,7 +1825,6 @@ export default function BinBallPage() {
         ctx.restore();
       });
 
-      // 木製しゃもじフリッパー描画
       const drawShamojiFlipper = (
         px: number,
         py: number,
@@ -1922,7 +1874,6 @@ export default function BinBallPage() {
       drawShamojiFlipper(88, 470, gs.leftFlipperAngle, false);
       drawShamojiFlipper(224, 470, gs.rightFlipperAngle, true);
 
-      // 発射バネ
       const recoilOffset =
         gs.springRecoilAnim > 0
           ? Math.sin(gs.springRecoilAnim * Math.PI * 6) * 14 * gs.springRecoilAnim
@@ -1990,7 +1941,6 @@ export default function BinBallPage() {
         ctx.fillText("↓ 引いて離す", 279, 422 + pulse);
       }
 
-      // パーティクル描画
       gs.particles.forEach((p) => {
         ctx.globalAlpha = Math.min(1, p.life / 12);
         ctx.fillStyle = p.color;
@@ -2000,10 +1950,8 @@ export default function BinBallPage() {
       });
       ctx.globalAlpha = 1;
 
-      // 全ラムネビー玉＆残像トレイル描画
       const isFeverBall = gs.combo >= 10 || gs.balls.length >= 2;
       gs.balls.forEach((b) => {
-        // 光の尾（トレイル）
         b.trail.forEach((pt, idx) => {
           const ratio = (idx + 1) / b.trail.length;
           ctx.fillStyle = isFeverBall
@@ -2047,7 +1995,6 @@ export default function BinBallPage() {
         ctx.restore();
       });
 
-      // フローティングスコア描画
       gs.floatingTexts.forEach((ft) => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, ft.life / 14);
@@ -2061,7 +2008,6 @@ export default function BinBallPage() {
         ctx.restore();
       });
 
-      // 全消し／大当たりフラッシュ
       if (gs.flashAlpha > 0) {
         ctx.fillStyle = `rgba(254, 240, 138, ${gs.flashAlpha})`;
         ctx.fillRect(0, 0, W, H);
@@ -2081,7 +2027,6 @@ export default function BinBallPage() {
     setMuted(!muted);
   };
 
-  // LINEシェア（URL自動付与）
   const shareLine = () => {
     const gameUrl = "https://bin-ball.vercel.app/";
     const text = encodeURIComponent(
@@ -2146,7 +2091,6 @@ export default function BinBallPage() {
           </button>
         </div>
 
-        {/* 🎉 目標達成／全消しカットインバナー */}
         {bannerCutin && (
           <div
             style={{
@@ -2170,7 +2114,6 @@ export default function BinBallPage() {
           </div>
         )}
 
-        {/* 🎰 ビンボースロット・オーバーレイ */}
         {slotOpen && (
           <div
             onPointerDown={handleSlotTap}
@@ -2222,7 +2165,6 @@ export default function BinBallPage() {
                 ビンボースロット発動！
               </div>
 
-              {/* 3リール表示 */}
               <div
                 style={{
                   display: "grid",
@@ -2618,6 +2560,7 @@ export default function BinBallPage() {
         </div>
       </div>
 
+      {/* 忍者AdMax 広告バナー設置枠（iframe単一描画で安全表示） */}
       <div
         id="ad-banner-slot"
         className="ad-slot-box"
@@ -2642,8 +2585,13 @@ export default function BinBallPage() {
         />
       </div>
 
+      {/* SUN ミニゲーム広場への遷移リンク */}
       <a
         href="https://sun-minigames.vercel.app/"
+        onClick={(e) => {
+          e.preventDefault();
+          window.location.href = "https://sun-minigames.vercel.app/";
+        }}
         className="series-bar"
       >
         <span>🎮 SUN ミニゲーム広場</span>
